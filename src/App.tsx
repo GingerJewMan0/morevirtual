@@ -67,6 +67,7 @@ import { Capacitor as RestPreviewCapacitor } from '@capacitor/core';
 import { evaluateLocalRestPreview, isLocalRestPreviewHost, REST_PREVIEW_KEY } from './utils/localRestPreview.ts';
 import type { LocalRestPreview } from './utils/localRestPreview.ts';
 import { LocalRestPreviewNotice } from './components/LocalRestPreviewNotice.tsx';
+import { LocalAiModeNotice } from './components/LocalAiModeNotice.tsx';
 import { ShabbatLockScreen } from './ShabbatLockScreen.tsx';
 import { SpeechRecognition } from '@capacitor-community/speech-recognition';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
@@ -990,6 +991,7 @@ export function App() {
 
   return (
     <div className={`flex flex-col h-screen w-full overflow-hidden ${isDarkMode ? 'dark bg-slate-950 text-slate-100' : 'bg-stone-50/70 text-slate-800'} font-sans transition-colors duration-200`}>
+      <LocalAiModeNotice />
       {localRestPreview && <LocalRestPreviewNotice state={localRestPreview} />}
       {isSidebarOpen && (
         <div
