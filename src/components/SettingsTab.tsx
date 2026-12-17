@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Settings, Globe, BookOpen, MapPin, CheckCircle2, Sliders, Bell } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { CITIES_DATABASE } from '../data/citiesZmanim';
+import { CITY_PREFERENCE_EVENT } from '../utils/calendarCityPreference';
 import { requestNotificationPermissions } from '../utils/notifications';
 // Importa tus funciones de servicio de notificaciones cuando estén creadas:
 // import { scheduleShabatNotifications } from '../services/shabatNotificationService';
@@ -26,6 +27,7 @@ export function SettingsTab() {
     localStorage.setItem('user_knowledge', knowledgeLevel);
     localStorage.setItem('rabino_virtual_response_length', responseLength);
     localStorage.setItem('user_city', cityId);
+    window.dispatchEvent(new Event(CITY_PREFERENCE_EVENT));
 
     setSaved(true);
     setTimeout(() => setSaved(false), 3000);

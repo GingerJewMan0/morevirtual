@@ -2,24 +2,71 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { Flame, Moon, Clock, MapPin, Calendar } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { CITIES_DATABASE, getDefaultCity } from '../data/citiesZmanim';
+import { readSavedCalendarCity, CITY_PREFERENCE_EVENT } from '../utils/calendarCityPreference';
 import { buildCalendarZmanimView, CALENDAR_DISPLAY_POLICY } from '../utils/calendarZmanimView';
 
 export function CalendarZmanimTab() {
   const { t } = useTranslation();
-  const [selectedCityId, setSelectedCityId] = useState<string>(CITIES_DATABASE[0].id);
+  const [selectedCityId, setSelectedCityId] = useState<string>(() =>
+    readSavedCalendarCity(() => window.localStorage.getItem('user_city'))?.id
+      ?? CITIES_DATABASE[0].id
+  );
   const [instant, setInstant] = useState(() => new Date());
   const manuallySelected = useRef(false);
 
   useEffect(() => {
     let active = true;
-    getDefaultCity().then(defaultCity => {
-      if (active && !manuallySelected.current && defaultCity) {
-        setSelectedCityId(defaultCity.id);
+
+    const readSaved = () =>
+      readSavedCalendarCity(() =>
+        window.localStorage.getItem('user_city')
+      );
+
+    const syncSavedCity = () => {
+      if (!active) return;
+
+      const saved = readSaved();
+
+      if (saved) {
+        manuallySelected.current = true;
+        setSelectedCityId(saved.id);
+        setInstant(new Date());
       }
-    }).catch(error => {
-      console.warn('Default city unavailable:', error);
-    });
-    return () => { active = false; };
+    };
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === 'user_city' || event.key === null) {
+        syncSavedCity();
+      }
+    };
+
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener(CITY_PREFERENCE_EVENT, syncSavedCity);
+
+    if (readSaved()) {
+      syncSavedCity();
+    } else {
+      getDefaultCity().then(defaultCity => {
+        if (!active || manuallySelected.current) return;
+
+        const saved = readSaved();
+
+        if (saved) {
+          syncSavedCity();
+        } else if (defaultCity) {
+          setSelectedCityId(defaultCity.id);
+          setInstant(new Date());
+        }
+      }).catch(error => {
+        console.warn('Default city unavailable:', error);
+      });
+    }
+
+    return () => {
+      active = false;
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener(CITY_PREFERENCE_EVENT, syncSavedCity);
+    };
   }, []);
 
   useEffect(() => {
