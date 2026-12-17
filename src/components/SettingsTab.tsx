@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { CITIES_DATABASE } from '../data/citiesZmanim';
 import { CITY_PREFERENCE_EVENT } from '../utils/calendarCityPreference';
 import { religiousAlertLabels, getReligiousAlertNotice } from '../utils/religiousAlertNotice';
+import { ReligiousReminderPreviewPanel } from './ReligiousReminderPreviewPanel';
 
 export function SettingsTab() {
   const { t, i18n } = useTranslation();
@@ -172,6 +173,7 @@ export function SettingsTab() {
             >
               <span>🔔 {getLabel('notifBtn')}</span>
             </button>
+            <ReligiousReminderPreviewPanel />
           </div>
 
           <div className="pt-4">
