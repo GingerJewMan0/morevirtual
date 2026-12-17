@@ -41,6 +41,45 @@ app.use(cors({
 const port = parseInt(process.env.PORT || '3000', 10);
 
 // Middleware para procesar JSON con un límite ampliado para imágenes base64
+// Restrict browser resources in local environments.
+if (!isRender) {
+  const localContentSecurityPolicy = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "connect-src 'self'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "media-src 'self' data: blob:",
+    "worker-src 'self' blob:",
+    "manifest-src 'self'",
+    "object-src 'none'",
+    "frame-src 'none'",
+    "frame-ancestors 'none'",
+    "form-action 'self'",
+    "base-uri 'self'"
+  ].join('; ');
+
+  app.use((_req, res, next) => {
+    res.setHeader(
+      'Content-Security-Policy',
+      localContentSecurityPolicy
+    );
+
+    res.setHeader(
+      'X-Content-Type-Options',
+      'nosniff'
+    );
+
+    res.setHeader(
+      'Referrer-Policy',
+      'no-referrer'
+    );
+
+    next();
+  });
+}
+
 // Liveness endpoint. Does not contact external providers.
 app.get('/api/health', (_req, res) => {
   res.json({
