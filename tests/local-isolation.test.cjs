@@ -15,6 +15,7 @@ test('Local server isolation', async (t) => {
                 PORT: '0',
                 RENDER: 'false',
                 RABVIRTUAL_ENABLE_LIVE_AI: 'false',
+                RABVIRTUAL_LOCAL_MOCKS: 'false',
                 GEMINI_API_KEY: 'LOCAL_TEST_ONLY',
                 ELEVENLABS_API_KEY: 'LOCAL_TEST_ONLY'
             },

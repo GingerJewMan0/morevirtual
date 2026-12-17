@@ -1,3 +1,4 @@
+import { createLocalMockRouter } from './localMocks';
 /**
  * ============================================================================
  * SERVIDOR BACKEND DEL RABINO VIRTUAL (server.ts)
@@ -23,6 +24,11 @@ const liveAiEnabled =
   isRender &&
   process.env.NODE_ENV === 'production' &&
   process.env.RABVIRTUAL_ENABLE_LIVE_AI === 'true';
+
+const localMockEnabled =
+  !isRender &&
+  !liveAiEnabled &&
+  process.env.RABVIRTUAL_LOCAL_MOCKS === 'true';
 
 const host = isRender ? '0.0.0.0' : '127.0.0.1';
 
@@ -84,9 +90,15 @@ if (!isRender) {
 app.get('/api/health', (_req, res) => {
   res.json({
     status: 'ok',
-    ai: liveAiEnabled ? 'enabled' : 'disabled'
+    ai: liveAiEnabled ? 'enabled' : 'disabled',
+    ...(localMockEnabled ? { mode: 'mock' } : {})
   });
 });
+
+// Explicitly authorized local simulation.
+if (localMockEnabled) {
+  app.use('/api', createLocalMockRouter());
+}
 
 // Block API access before parsing request bodies in local mode.
 app.use('/api', (_req, res, next) => {
