@@ -5,6 +5,7 @@
  */
 
 import React, { useState, useRef, useEffect } from 'react';
+import { readChatResponse } from './utils/chatStream';
 import {
   Send,
   Sparkles,
@@ -757,109 +758,36 @@ export function App() {
         throw new Error(errorData.error || `HTTP error ${response.status}`);
       }
 
-      let accumulatedContent = '';
-
-      if (response.body && typeof response.body.getReader === 'function') {
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder('utf-8');
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          const chunk = decoder.decode(value, { stream: true });
-          const lines = chunk.split('\n');
-
-          for (const line of lines) {
-            if (line.startsWith('data: ')) {
-              const dataStr = line.replace('data: ', '').trim();
-              if (dataStr === '[DONE]') continue;
-              try {
-                const parsed = JSON.parse(dataStr);
-                if (parsed.text) {
-                  accumulatedContent += parsed.text;
-                  setMessages((prev) =>
-                    prev.map((m) =>
-                      m.id === assistantMessageId
-                        ? {
-                            ...m,
-                            content: accumulatedContent,
-                            translations: {
-                              ...(m.translations || {}),
-                              [activeLang]: accumulatedContent,
-                              ...(activeLang === 'es' ? { es: accumulatedContent } : {}),
-                            },
-                            isStreaming: true,
-                            isError: false,
-                          }
-                        : m
-                    )
-                  );
-                } else if (parsed.error) {
-                  throw new Error(parsed.error);
-                }
-              } catch (jsonErr: any) {
-                if (dataStr.includes('"error"')) {
-                  throw jsonErr;
-                }
-              }
-            }
-          }
-        }
-      } else {
-        const rawText = await response.text();
-        const lines = rawText.split('\n');
-
-        for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            const dataStr = line.replace('data: ', '').trim();
-            if (dataStr === '[DONE]') continue;
-            try {
-              const parsed = JSON.parse(dataStr);
-              if (parsed.text) {
-                accumulatedContent += parsed.text;
-              }
-            } catch (e) {}
-          }
-        }
-
-        if (!accumulatedContent && rawText) {
-          try {
-            const jsonFallback = JSON.parse(rawText);
-            accumulatedContent = jsonFallback.response || jsonFallback.message || rawText;
-          } catch (e) {
-            accumulatedContent = rawText;
-          }
-        }
-
+      const accumulatedContent = await readChatResponse(response, (content) => {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantMessageId
               ? {
                   ...m,
-                  content: accumulatedContent || "Respuesta recibida",
-                  isStreaming: false,
-                  isError: false,
+                  content,
                   translations: {
                     ...(m.translations || {}),
-                    [activeLang]: accumulatedContent || "Respuesta recibida",
+                    [activeLang]: content,
                   },
+                  isStreaming: true,
+                  isError: false,
                 }
               : m
           )
         );
-      }
+      });
 
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantMessageId
             ? {
                 ...m,
+                content: accumulatedContent,
                 isStreaming: false,
                 isError: false,
                 translations: {
                   ...(m.translations || {}),
-                  [activeLang]: m.content,
+                  [activeLang]: accumulatedContent,
                 },
               }
             : m
