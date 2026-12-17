@@ -1,134 +1,52 @@
-import { useState, useEffect } from 'react';
-import { Flame, Moon, Clock, MapPin, Calendar, Loader2 } from 'lucide-react';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { Flame, Moon, Clock, MapPin, Calendar } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { CITIES_DATABASE, getDefaultCity } from '../data/citiesZmanim';
+import { buildCalendarZmanimView, CALENDAR_DISPLAY_POLICY } from '../utils/calendarZmanimView';
 
 export function CalendarZmanimTab() {
   const { t } = useTranslation();
-  
-  // Estado de la ciudad seleccionada (inicia detectando por geolocalización o región)
   const [selectedCityId, setSelectedCityId] = useState<string>(CITIES_DATABASE[0].id);
-  const [loading, setLoading] = useState<boolean>(true);
-  
-  const [shabbatData, setShabbatData] = useState<any>(null);
-  const [zmanimDaily, setZmanimDaily] = useState<any>(null);
+  const [instant, setInstant] = useState(() => new Date());
+  const manuallySelected = useRef(false);
 
-  // Detectar la ciudad del usuario por geolocalización al cargar el componente
   useEffect(() => {
-    async function initUserCity() {
-      try {
-        const defaultCity = await getDefaultCity();
-        if (defaultCity) {
-          setSelectedCityId(defaultCity.id);
-        }
-      } catch (e) {
-        console.error('Error al detectar geolocalización, usando valor por defecto:', e);
+    let active = true;
+    getDefaultCity().then(defaultCity => {
+      if (active && !manuallySelected.current && defaultCity) {
+        setSelectedCityId(defaultCity.id);
       }
-    }
-    initUserCity();
+    }).catch(error => {
+      console.warn('Default city unavailable:', error);
+    });
+    return () => { active = false; };
   }, []);
 
-  // Objeto de la ciudad actual basada en el ID seleccionado
-  const city = CITIES_DATABASE.find((c) => c.id === selectedCityId) || CITIES_DATABASE[0];
-
   useEffect(() => {
-    if (!city) return;
+    const refresh = () => setInstant(new Date());
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
 
-    async function fetchHebcalData() {
-      setLoading(true);
-      try {
-        const cityTimeZone = city.tzid || 'UTC';
-
-        const formatExactTime = (dateInput: string | Date) => {
-          if (!dateInput) return '--:--';
-          try {
-            const date = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
-            if (isNaN(date.getTime())) return '--:--';
-            
-            return new Intl.DateTimeFormat('en-US', {
-              hour: '2-digit',
-              minute: '2-digit',
-              hour12: true,
-              timeZone: cityTimeZone
-            }).format(date);
-          } catch (e) {
-            return '--:--';
-          }
-        };
-
-        let candleFormatted = '--:--';
-        let havdalahFormatted = '--:--';
-        let havdalahRabenuTamFormatted = '--:--';
-        let parashahTitle = `${t('shabbatIn', 'Shabat en')} ${city.name}`;
-
-        const todayStr = new Date().toISOString().split('T')[0];
-        const zmanimUrl = `https://www.hebcal.com/zmanim?latitude=${city.latitude}&longitude=${city.longitude}&cfg=json&start=${todayStr}&end=${todayStr}`;
-
-        const zmanimRes = await fetch(zmanimUrl);
-        const zmanimJson = await zmanimRes.json();
-        
-        if (zmanimJson && zmanimJson.times) {
-          const times = zmanimJson.times;
-          
-          const alotRaw = times.alotHaShajar || times.alutHaShahar || times.dawn || (times.sunrise ? new Date(new Date(times.sunrise).getTime() - 72 * 60000) : null);
-          const shemaRaw = times.sofZmanShemaGRA || times.sofZmanShema || times.sof_zman_shema || times.sofZmanShemaMGA || 
-                           (times.sunrise && times.sunset ? new Date(new Date(times.sunrise).getTime() + (new Date(times.sunset).getTime() - new Date(times.sunrise).getTime()) * 3 / 12) : null);
-          const tefilahRaw = times.sofZmanTefilahGRA || times.sofZmanTefilah || times.sof_zman_tefilah || 
-                             (times.sunrise && times.sunset ? new Date(new Date(times.sunrise).getTime() + (new Date(times.sunset).getTime() - new Date(times.sunrise).getTime()) * 4 / 12) : null);
-          
-          const tzeitRaw = times.tzeitHakochavim || times.tzeit || times.night || (times.sunset ? new Date(new Date(times.sunset).getTime() + 50 * 60000) : null);
-          const tzeitRabenuTamRaw = times.tzeit72deg || (times.sunset ? new Date(new Date(sunsetTokenOrDate(times.sunset)).getTime() + 72 * 60000) : null);
-
-          setZmanimDaily({
-            alotHaShajar: formatExactTime(alotRaw),
-            netzHaChama: formatExactTime(times.sunrise),
-            sofZmanShemaGra: formatExactTime(shemaRaw),
-            sofZmanTefilah: formatExactTime(tefilahRaw),
-            chatzot: formatExactTime(times.chatzot),
-            minchaGedolah: formatExactTime(times.minchaGedolah || times.minchaGedola),
-            plagHaMincha: formatExactTime(times.plagHaMincha),
-            shekia: formatExactTime(times.sunset),
-            tzaitHakochavim: formatExactTime(tzeitRaw),
-          });
-
-          if (times.sunset) {
-            const sunsetDate = new Date(times.sunset);
-            if (!isNaN(sunsetDate.getTime())) {
-              const minutesBefore = (city as any).candleLightingMinutesBeforeSunset || 18;
-              
-              const candleDate = new Date(sunsetDate.getTime() - minutesBefore * 60000);
-              candleFormatted = formatExactTime(candleDate);
-
-              const tzeitDate = tzeitRaw ? new Date(tzeitRaw) : new Date(sunsetDate.getTime() + 50 * 60000);
-              havdalahFormatted = formatExactTime(tzeitDate);
-
-              if (tzeitRabenuTamRaw) {
-                havdalahRabenuTamFormatted = formatExactTime(tzeitRabenuTamRaw);
-              }
-            }
-          }
-        }
-
-        setShabbatData({
-          candleLighting: candleFormatted,
-          havdalah: havdalahFormatted,
-          havdalahRabenuTam: havdalahRabenuTamFormatted,
-          parashah: parashahTitle
-        });
-
-      } catch (error) {
-        console.error('Error general al conectar con la API de Hebcal:', error);
-      } finally {
-        setLoading(false);
-      }
+  const city = CITIES_DATABASE.find(c => c.id === selectedCityId) || CITIES_DATABASE[0];
+  const calendar = useMemo(() => {
+    try {
+      return buildCalendarZmanimView(instant, city);
+    } catch (error) {
+      console.warn('Local zmanim unavailable:', error);
+      return null;
     }
+  }, [instant, city]);
 
-    fetchHebcalData();
-  }, [selectedCityId]);
+  const shabbatData = calendar?.shabbatData;
+  const zmanimDaily = calendar?.zmanimDaily;
 
-  function sunsetTokenOrDate(val: any) {
-    return val;
-  }
 
   return (
     <div className="max-w-7xl mx-auto py-4 px-3 sm:px-6 space-y-6 animate-fadeIn">
@@ -145,7 +63,7 @@ export function CalendarZmanimTab() {
             {t('zmanimHeaderTitle', 'Tiempos Halájicos y Velas de Shabat')}
           </h2>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            {city.name}, {city.country} {shabbatData?.parashah && `• ${shabbatData.parashah}`}
+            {city.name}, {city.country} • {city.tzid}
           </p>
         </div>
 
@@ -156,7 +74,7 @@ export function CalendarZmanimTab() {
         </label>
         <select
           value={selectedCityId}
-          onChange={(e) => setSelectedCityId(e.target.value)}
+          onChange={(e) => { manuallySelected.current = true; setSelectedCityId(e.target.value); setInstant(new Date()); }}
           className="w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-slate-100 dark:bg-slate-900 text-slate-900 dark:text-amber-200 border border-amber-500/40 focus:outline-none focus:ring-2 focus:ring-amber-500/50 cursor-pointer transition-colors shadow-sm"
         >
           {CITIES_DATABASE.map((c) => (
@@ -168,12 +86,10 @@ export function CalendarZmanimTab() {
       </div>
       </div>
 
-      {loading && (
-        <div className="flex items-center justify-center py-2 text-amber-600 dark:text-amber-400 text-xs gap-2">
-          <Loader2 className="w-4 h-4 animate-spin" />
-          <span>{t('syncingZmanim', 'Sincronizando horarios astronómicos internacionales con Hebcal...')}</span>
-        </div>
-      )}
+      <div className="text-xs text-slate-600 dark:text-slate-300 space-y-1" role="status">
+        <p>{t('zmanimProvisionalPolicy')}</p>
+        {(!calendar || calendar.unavailable) && <p>{t('zmanimUnavailable')}</p>}
+      </div>
 
       {/* TARJETAS PRINCIPALES: VELAS Y HAVDALÁ */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -196,7 +112,7 @@ export function CalendarZmanimTab() {
                 </div>
               </div>
               <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-200/80 text-amber-900 dark:bg-amber-900/60 dark:text-amber-200">
-                {t('fridayLabel', 'Viernes')}
+                {t('fridayLabel', 'Viernes')} {shabbatData?.fridayDate || ''}
               </span>
             </div>
 
@@ -205,7 +121,7 @@ export function CalendarZmanimTab() {
                 {shabbatData?.candleLighting || '--:--'}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                18 {t('minutesBeforeSunset', 'minutos antes de la puesta del sol')}
+                {CALENDAR_DISPLAY_POLICY.candleLightingMinutes} {t('minutesBeforeSunset', 'minutos antes de la puesta del sol')}
               </p>
             </div>
 
@@ -241,14 +157,14 @@ export function CalendarZmanimTab() {
                 </div>
               </div>
               <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-200/80 text-indigo-900 dark:bg-indigo-900/60 dark:text-indigo-200">
-                {t('saturdayNightLabel', 'Sábado por la noche')}
+                {t('saturdayNightLabel', 'Sábado por la noche')} {shabbatData?.saturdayDate || ''}
               </span>
             </div>
 
             <div className="pt-2 text-center py-4 bg-white/70 dark:bg-slate-800/70 rounded-2xl border border-indigo-200/50 dark:border-indigo-900/40 space-y-3">
               <div>
                 <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
-                  {t('standardStarsExit', 'ESTÁNDAR (SALIDA 3 ESTRELLAS)')}
+                  {t('zmanimNightfallMethod')}
                 </span>
                 <div className="text-3xl sm:text-4xl font-mono font-extrabold text-indigo-700 dark:text-indigo-400">
                   {shabbatData?.havdalah || '--:--'}
@@ -292,7 +208,7 @@ export function CalendarZmanimTab() {
               {t('dailyZmanimTitle', 'Tiempos del Día (Zmanim Halajiim)')} — {city.name}
             </h3>
           </div>
-          <span className="text-xs text-slate-400">{t('realtimeHebcal', 'Tiempo Real (Hebcal)')}</span>
+          <span className="text-xs text-slate-400">{t('zmanimLocalCalculation')} {calendar?.civilDate || ''}</span>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-9 gap-3 text-xs">
