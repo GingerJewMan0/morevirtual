@@ -1,3 +1,5 @@
+import { HebrewCalendar, HDate } from '@hebcal/core';
+
 /**
  * ============================================================================
  * MÓDULO DE DATOS DE LAS PARASHOT DE LA TORÁ (parashot.ts)
@@ -31,7 +33,7 @@ export interface Parasha {
 
 /**
  * ============================================================================
- * OBTENER LA PARASHÁ ACTUAL DE LA SEMANA (HEBCAL API)
+ * OBTENER LA PARASHÁ ACTUAL DE LA SEMANA (HEBCAL LOCAL)
  * ============================================================================
  * Propósito: Consultar el calendario actual y cruzarlo con PARASHOT_DATA 
  * para devolver por defecto la porción semanal correspondiente.
@@ -81,39 +83,56 @@ export function matchHebcalParashot(title: string): string[] {
 const localDate = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-/** Consulta el siguiente Shabat, en la diáspora por defecto (i=off).
- *  Si no hay lectura semanal (Yom Tov) o falla la red, devuelve null;
- *  no inventa una parashá ni devuelve Bereshit erróneamente.
+/** Calcula el siguiente Shabat con Hebcal local.
+ * Usa el calendario de Israel o de la diaspora.
+ * Si no hay lectura semanal, devuelve null.
  */
 export async function fetchWeeklyParasha(
   today: Date = new Date(),
   israel = false,
 ): Promise<WeeklyParasha | null> {
-  const shabbat = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  shabbat.setDate(shabbat.getDate() + (6 - shabbat.getDay() + 7) % 7);
-  const date = localDate(shabbat);
-  const params = new URLSearchParams({
-    v: '1', cfg: 'json', start: date, end: date,
-    s: 'on', leyning: 'off', lg: 'en', i: israel ? 'on' : 'off',
-  });
+  if (!(today instanceof Date) || !Number.isFinite(today.getTime())) {
+    return null;
+  }
 
   try {
-    const response = await fetch(`https://www.hebcal.com/hebcal?${params.toString()}`);
-    if (!response.ok) throw new Error(`Hebcal HTTP ${response.status}`);
-    const result: unknown = await response.json();
-    if (!result || typeof result !== 'object' || !('items' in result)) return null;
-    const items = (result as { items?: unknown }).items;
-    if (!Array.isArray(items)) return null;
-    const item = items.find((entry: unknown) =>
-      entry !== null && typeof entry === 'object' &&
-      (entry as { category?: unknown }).category === 'parashat' &&
-      typeof (entry as { title?: unknown }).title === 'string',
-    ) as { title: string } | undefined;
-    if (!item) return null;
-    const ids = matchHebcalParashot(item.title);
-    return ids.length > 0 ? { ids, date, title: item.title } : null;
+    const shabbat = new Date(today.getTime());
+
+    shabbat.setHours(12, 0, 0, 0);
+    shabbat.setDate(
+      shabbat.getDate() + (6 - shabbat.getDay() + 7) % 7
+    );
+
+    const date = localDate(shabbat);
+    const hebrewDate = new HDate(shabbat);
+
+    const events = HebrewCalendar.calendar({
+      start: hebrewDate,
+      end: hebrewDate,
+      sedrot: true,
+      noHolidays: true,
+      il: israel,
+    });
+
+    const reading = events.find(event =>
+      /^Parashat\s+/i.test(event.getDesc())
+    );
+
+    if (!reading) return null;
+
+    const title = reading.getDesc();
+    const ids = matchHebcalParashot(title);
+
+    if (
+      ids.length === 0 ||
+      !ids.every(id => PARASHOT_DATA.some(p => p.id === id))
+    ) {
+      return null;
+    }
+
+    return { ids, date, title };
   } catch (error) {
-    console.warn('No fue posible consultar la parashá semanal:', error);
+    console.warn('Error al calcular la parasha local:', error);
     return null;
   }
 }
