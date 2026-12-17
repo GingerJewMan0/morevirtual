@@ -204,9 +204,88 @@ test('Local AI mocks', { timeout: 30000 }, async (t) => {
         assert.equal(data.simulated, true);
     });
 
+    await t.test('Simulated MP3 audio', async () => {
+        const response = await post('/api/tts', {
+            text: 'Local audio test'
+        });
+
+        assert.equal(response.status, 200);
+
+        assert.equal(
+            response.headers.get('x-rabvirtual-mode'),
+            'mock'
+        );
+
+        assert.equal(
+            response.headers.get('cache-control'),
+            'no-store'
+        );
+
+        const data = await response.json();
+
+        assert.equal(data.simulated, true);
+        assert.equal(typeof data.audioBase64, 'string');
+
+        const audio = Buffer.from(data.audioBase64, 'base64');
+
+        assert.equal(audio.length, 12451);
+
+        const hash = require('node:crypto')
+            .createHash('sha256')
+            .update(audio)
+            .digest('hex');
+
+        assert.equal(
+            hash,
+            'da21816fc0499a7ee9c4c891b58a435f913c4068dee41e159755ea428383d309'
+        );
+    });
+
+    await t.test('Mock audio is deterministic', async () => {
+        const first = await post('/api/tts', {
+            text: 'First test'
+        });
+
+        const second = await post('/api/tts', {
+            text: 'Second test'
+        });
+
+        assert.equal(first.status, 200);
+        assert.equal(second.status, 200);
+
+        const firstData = await first.json();
+        const secondData = await second.json();
+
+        assert.equal(firstData.simulated, true);
+        assert.equal(secondData.simulated, true);
+
+        assert.equal(
+            firstData.audioBase64,
+            secondData.audioBase64
+        );
+    });
+
+    await t.test('Invalid TTS requests rejected', async () => {
+        for (const body of [
+            {},
+            { text: '' },
+            { text: '   ' },
+            { text: 123 },
+            { text: null }
+        ]) {
+            const response = await post('/api/tts', body);
+
+            assert.equal(response.status, 400);
+
+            const data = await response.json();
+
+            assert.equal(data.simulated, true);
+            assert.equal(data.audioBase64, undefined);
+        }
+    });
+
     await t.test('Unimplemented services remain blocked', async () => {
         for (const endpoint of [
-            '/api/tts',
             '/api/translate-parasha',
             '/api/test-unknown'
         ]) {
