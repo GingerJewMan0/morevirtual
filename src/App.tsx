@@ -63,6 +63,10 @@ import { KosherCheckerTab } from './components/KosherCheckerTab.tsx';
 import { SettingsTab } from './components/SettingsTab.tsx';
 import { useTranslation } from 'react-i18next';
 import { checkIsShabbatOrYomTov } from './shabbatGuard.ts';
+import { Capacitor as RestPreviewCapacitor } from '@capacitor/core';
+import { evaluateLocalRestPreview, isLocalRestPreviewHost, REST_PREVIEW_KEY } from './utils/localRestPreview.ts';
+import type { LocalRestPreview } from './utils/localRestPreview.ts';
+import { LocalRestPreviewNotice } from './components/LocalRestPreviewNotice.tsx';
 import { ShabbatLockScreen } from './ShabbatLockScreen.tsx';
 import { SpeechRecognition } from '@capacitor-community/speech-recognition';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
@@ -189,6 +193,7 @@ export function App() {
 
   const [isRestDay, setIsRestDay] = useState(false);
   const [isChecking, setIsChecking] = useState(true);
+  const [localRestPreview, setLocalRestPreview] = useState<LocalRestPreview | null>(null);
 
   const [selectedCommunity, setSelectedCommunity] = useState<string>(() => {
     try {
@@ -210,6 +215,32 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (isLocalRestPreviewHost(window.location.hostname, RestPreviewCapacitor.isNativePlatform())) {
+      const refresh = () => {
+        let result: LocalRestPreview;
+        try {
+          result = evaluateLocalRestPreview(new Date(), localStorage.getItem('user_city'), sessionStorage.getItem(REST_PREVIEW_KEY));
+        } catch {
+          result = { status: 'indeterminate', reason: 'storage-unavailable' };
+        }
+        setLocalRestPreview(result);
+        setIsRestDay(false);
+        setIsChecking(false);
+      };
+      refresh();
+      const timer = window.setInterval(refresh, 5000);
+      window.addEventListener('focus', refresh);
+      window.addEventListener('storage', refresh);
+      window.addEventListener('rabvirtual:rest-preview-changed', refresh);
+      document.addEventListener('visibilitychange', refresh);
+      return () => {
+        window.clearInterval(timer);
+        window.removeEventListener('focus', refresh);
+        window.removeEventListener('storage', refresh);
+        window.removeEventListener('rabvirtual:rest-preview-changed', refresh);
+        document.removeEventListener('visibilitychange', refresh);
+      };
+    }
     const verifyShabbat = async (lat: number, lng: number) => {
       const restricted = await checkIsShabbatOrYomTov(lat, lng);
       setIsRestDay(restricted);
@@ -949,12 +980,17 @@ export function App() {
     return null;
   }
 
+  if (localRestPreview?.status === 'restricted') {
+    return <LocalRestPreviewNotice state={localRestPreview} />;
+  }
+
   if (isRestDay) {
     return <ShabbatLockScreen />;
   }
 
   return (
     <div className={`flex flex-col h-screen w-full overflow-hidden ${isDarkMode ? 'dark bg-slate-950 text-slate-100' : 'bg-stone-50/70 text-slate-800'} font-sans transition-colors duration-200`}>
+      {localRestPreview && <LocalRestPreviewNotice state={localRestPreview} />}
       {isSidebarOpen && (
         <div
           onClick={() => setIsSidebarOpen(false)}
