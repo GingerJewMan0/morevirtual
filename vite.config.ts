@@ -25,7 +25,7 @@ export default defineConfig(() => {
     resolve: {
       alias: {
         // Permite usar '@/' como acceso directo al directorio raíz del proyecto
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
 
