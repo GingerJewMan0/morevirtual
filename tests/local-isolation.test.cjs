@@ -145,6 +145,31 @@ test('Local server isolation', async (t) => {
         assert.match(html, /<html[\s>]/i);
     });
 
+    await t.test('No inline executable scripts', async () => {
+        const response = await request('/');
+
+        assert.equal(response.status, 200);
+
+        const document = await response.text();
+
+        const scripts = [...document.matchAll(
+            /<script\b([^>]*)>/gi
+        )];
+
+        assert.ok(scripts.length > 0);
+
+        for (const script of scripts) {
+            assert.match(
+                script[1],
+                /(?:^|\s)src\s*=/
+            );
+        }
+
+        assert.ok(!document.includes('window.WebSocket'));
+        assert.ok(!document.includes('dummyWs'));
+        assert.ok(!document.includes('OrigWS'));
+    });
+
     await t.test('Additional security headers', async () => {
         const response = await request('/');
 
