@@ -75,7 +75,7 @@ import { MeatDairyTab } from './components/MeatDairyTab';
 import { TefillinTab } from './components/TefillinTab';
 import { PrayerScreen } from './components/PrayerScreen';
 
-const API_BASE_URL = 'https://rabvirtual.onrender.com';
+import { getApiUrl } from './utils/apiUrl';
 
 interface ChatSession {
   id: string;
@@ -456,7 +456,7 @@ export function App() {
           }
 
           try {
-            const res = await fetch(`${API_BASE_URL}/api/translate-content`, {
+            const res = await fetch(getApiUrl('/api/translate-content'), {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -622,7 +622,7 @@ export function App() {
         reader.onloadend = async () => {
           try {
             const base64Data = (reader.result as string).split(',')[1];
-            const res = await fetch(`${API_BASE_URL}/api/transcribe`, {
+            const res = await fetch(getApiUrl('/api/transcribe'), {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ 
@@ -736,7 +736,7 @@ export function App() {
     setIsStreaming(true);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/chat`, {
+      const response = await fetch(getApiUrl('/api/chat'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

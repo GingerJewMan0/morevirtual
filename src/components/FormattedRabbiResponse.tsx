@@ -21,6 +21,7 @@ import {
   ScrollText,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { getApiUrl } from '../utils/apiUrl';
 
 interface FormattedRabbiResponseProps {
   content: string;
@@ -82,7 +83,7 @@ export function FormattedRabbiResponse({
 
     setIsLoadingAudio(true);
     try {
-      const response = await fetch('/api/tts', {
+      const response = await fetch(getApiUrl('/api/tts'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: content }),

@@ -16,6 +16,16 @@ import { GoogleGenAI } from '@google/genai';
 import cors from 'cors';
 
 // Cargar variables de entorno desde el archivo .env
+// Runtime flags must come from the process environment.
+const isRender = process.env.RENDER === 'true';
+
+const liveAiEnabled =
+  isRender &&
+  process.env.NODE_ENV === 'production' &&
+  process.env.RABVIRTUAL_ENABLE_LIVE_AI === 'true';
+
+const host = isRender ? '0.0.0.0' : '127.0.0.1';
+
 dotenv.config();
 
 // Configuración de directorios para ES Modules (Node.js)
@@ -31,17 +41,53 @@ app.use(cors({
 const port = parseInt(process.env.PORT || '3000', 10);
 
 // Middleware para procesar JSON con un límite ampliado para imágenes base64
+// Liveness endpoint. Does not contact external providers.
+app.get('/api/health', (_req, res) => {
+  res.json({
+    status: 'ok',
+    ai: liveAiEnabled ? 'enabled' : 'disabled'
+  });
+});
+
+// Block API access before parsing request bodies in local mode.
+app.use('/api', (_req, res, next) => {
+  if (!liveAiEnabled) {
+    return res.status(503).json({
+      code: 'AI_DISABLED',
+      error: 'Servicios externos deshabilitados en este entorno'
+    });
+  }
+
+  next();
+});
+
 app.use(express.json({ limit: '10mb' }));
 
 // Inicialización del cliente oficial de Google GenAI con cabeceras de compilación
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
+let ai: GoogleGenAI | undefined;
+
+function getAi(): GoogleGenAI {
+  if (!liveAiEnabled) {
+    throw new Error('AI_DISABLED');
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY;
+
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY no configurada');
+  }
+
+  ai ??= new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
     },
-  },
-});
+  });
+
+  return ai;
+}
 
 /**
  * ============================================================================
@@ -240,7 +286,7 @@ app.post('/api/translate-parasha', async (req, res) => {
     // Iteración de respaldo entre modelos disponibles
     for (const modelName of TEXT_MODELS) {
       try {
-        const response = await ai.models.generateContent({
+        const response = await getAi().models.generateContent({
           model: modelName,
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
           config: { temperature: 0.3 },
@@ -342,7 +388,7 @@ app.post('/api/chat', async (req, res) => {
     for (const modelName of TEXT_MODELS) {
       try {
         console.log(`[Rabino Virtual] Intentando generar respuesta con modelo: ${modelName}`);
-        const responseStream = await ai.models.generateContentStream({
+        const responseStream = await getAi().models.generateContentStream({
           model: modelName,
           contents,
           config: {
@@ -487,7 +533,7 @@ app.post('/api/chat', async (req, res) => {
     for (const modelName of TEXT_MODELS) {
       try {
         console.log(`[Rabino Virtual] Intentando generar respuesta con modelo: ${modelName}`);
-        const responseStream = await ai.models.generateContentStream({
+        const responseStream = await getAi().models.generateContentStream({
           model: modelName,
           contents,
           config: {
@@ -662,8 +708,16 @@ async function setupViteOrStatic() {
     });
   }
 
-  app.listen(port, '0.0.0.0', () => {
-    console.log(`Rabino Virtual server listening on http://0.0.0.0:${port}`);
+  const server = app.listen(port, host, () => {
+    const address = server.address();
+
+    const actualPort =
+      address && typeof address === 'object'
+        ? address.port
+        : port;
+
+    console.log(`Rabino Virtual server listening on http://${host}:${actualPort}`);
+    console.log('External AI: ' + (liveAiEnabled ? 'enabled' : 'disabled'));
   });
 }
 
@@ -692,7 +746,7 @@ app.post('/api/translate-content', async (req, res) => {
 
     for (const modelName of TEXT_MODELS) {
       try {
-        const response = await ai.models.generateContent({
+        const response = await getAi().models.generateContent({
           model: modelName,
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
           config: { temperature: 0.3 },
