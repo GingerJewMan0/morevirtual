@@ -3,12 +3,7 @@ import { Settings, Globe, BookOpen, MapPin, CheckCircle2, Sliders, Bell } from '
 import { useTranslation } from 'react-i18next';
 import { CITIES_DATABASE } from '../data/citiesZmanim';
 import { CITY_PREFERENCE_EVENT } from '../utils/calendarCityPreference';
-import { requestNotificationPermissions } from '../utils/notifications';
-// Importa tus funciones de servicio de notificaciones cuando estén creadas:
-// import { scheduleShabatNotifications } from '../services/shabatNotificationService';
-// import { scheduleYomTovNotifications } from '../services/yomTovNotificationService';
-// import { scheduleOmerNotifications } from '../services/omerNotificationService';
-// import { scheduleChanukahNotifications } from '../services/chanukahNotificationService';
+import { religiousAlertLabels, getReligiousAlertNotice } from '../utils/religiousAlertNotice';
 
 export function SettingsTab() {
   const { t, i18n } = useTranslation();
@@ -33,56 +28,8 @@ export function SettingsTab() {
     setTimeout(() => setSaved(false), 3000);
   };
 
-  const handleEnableAllAlerts = async () => {
-    const granted = await requestNotificationPermissions();
-    
-    // Mensajes multilenguaje para alertas
-    const alertsMap: Record<string, { success: string; error: string; denied: string }> = {
-      es: {
-        success: '¡Todas las notificaciones (Shabat, Yom Tov, Omer y Janucá) activadas correctamente!',
-        error: 'Hubo un error al programar las notificaciones.',
-        denied: 'Los permisos fueron denegados en la configuración del teléfono.'
-      },
-      en: {
-        success: 'All notifications (Shabat, Yom Tov, Omer, and Chanukah) successfully activated!',
-        error: 'There was an error scheduling the notifications.',
-        denied: 'Permissions were denied in the phone settings.'
-      },
-      fr: {
-        success: 'Toutes les notifications (Chabbat, Yom Tov, Omer et Hanoucca) ont été activées avec succès !',
-        error: 'Une erreur s\'est produite lors de la programmation des notifications.',
-        denied: 'Les autorisations ont été refusées dans les paramètres du téléphone.'
-      },
-      pt: {
-        success: 'Todas as notificações (Shabat, Yom Tov, Omer e Chanukah) foram ativadas com sucesso!',
-        error: 'Ocorreu um erro ao agendar as notificações.',
-        denied: 'As permissões foram negadas nas configurações do telefone.'
-      },
-      he: {
-        success: 'כל ההתראות (שבת, יום טוב, עומר וחנוכה) הופעלו בהצלחה!',
-        error: 'שגיאה בהפעלת ההתראות.',
-        denied: 'ההרשאות נדחו בהגדרות הטלפון.'
-      }
-    };
-
-    const textPackage = alertsMap[currentLang] || alertsMap['es'];
-
-    if (granted) {
-      try {
-        // Descomenta y pasa el idioma actual cuando conectes tus servicios:
-        // await scheduleShabatNotifications(currentLang);
-        // await scheduleYomTovNotifications(currentLang);
-        // await scheduleOmerNotifications(new Date(), currentLang);
-        // await scheduleChanukahNotifications(new Date(), currentLang);
-
-        alert(textPackage.success);
-      } catch (error) {
-        console.error('Error al programar las alertas:', error);
-        alert(textPackage.error);
-      }
-    } else {
-      alert(textPackage.denied);
-    }
+  const handleEnableAllAlerts = () => {
+    alert(getReligiousAlertNotice(currentLang));
   };
 
   // Textos estáticos de la interfaz adaptados según el idioma actual
@@ -101,13 +48,7 @@ export function SettingsTab() {
     responseLenLabel: { es: 'Longitud Predeterminada de Respuesta', en: 'Default Response Length', fr: 'Longueur de Réponse par Défaut', pt: 'Comprimento de Resposta Padrão', he: 'אורך תשובה מועדף' },
     cityLabel: { es: 'Ubicación Predeterminada para Zmanim', en: 'Default Location for Zmanim', fr: 'Emplacement par Défaut pour les Zmanim', pt: 'Local Padrão para Zmanim', he: 'מיקום קבוע מועדף' },
     notifLabel: { es: 'Notificaciones y Alertas', en: 'Notifications & Alerts', fr: 'Notifications et Alertes', pt: 'Notificações e Alertas', he: 'התראות ותזכורות' },
-    notifBtn: { 
-      es: 'Activar Alertas de Shabat, Yom Tov, Omer y Janucá', 
-      en: 'Enable Shabat, Yom Tov, Omer & Chanukah Alerts', 
-      fr: 'Activer les alertes Chabbat, Yom Tov, Omer et Hanoucca', 
-      pt: 'Ativar Alertas de Shabat, Yom Tov, Omer e Chanukah', 
-      he: 'הפעל התראות שבת, יום טוב, עומר וחנוכה' 
-    },
+    notifBtn: religiousAlertLabels,
     saveBtn: { es: 'Guardar Preferencias', en: 'Save Preferences', fr: 'Enregistrer les Préférences', pt: 'Salvar Preferências', he: 'שמור שינויים' }
   };
 
