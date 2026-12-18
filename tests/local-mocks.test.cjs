@@ -16,6 +16,8 @@ test('Local AI mocks', { timeout: 30000 }, async (t) => {
                 RENDER: 'false',
                 RABVIRTUAL_LOCAL_MOCKS: 'true',
                 RABVIRTUAL_ENABLE_LIVE_AI: 'true',
+                RABVIRTUAL_ENABLE_AUTH: 'false',
+                RABVIRTUAL_DB_PASSWORD: '',
                 GEMINI_API_KEY: 'LOCAL_TEST_ONLY',
                 ELEVENLABS_API_KEY: 'LOCAL_TEST_ONLY'
             },

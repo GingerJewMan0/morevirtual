@@ -1,3 +1,6 @@
+import { localAuthConfig } from './auth/config.ts';
+import { createPgAuthStore } from './auth/store.ts';
+import { accountRouter, requireAccount } from './auth/routes.ts';
 import { responseLengthInstruction } from './chatResponsePreference.ts';
 import { createLocalMockRouter } from './localMocks';
 /**
@@ -32,6 +35,8 @@ const localMockEnabled =
   process.env.RABVIRTUAL_LOCAL_MOCKS === 'true';
 
 const host = isRender ? '0.0.0.0' : '127.0.0.1';
+const authConfig = localAuthConfig(process.env, isRender, liveAiEnabled);
+const authDatabase = authConfig ? createPgAuthStore(authConfig) : null;
 
 dotenv.config();
 
@@ -40,6 +45,20 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+// Only the loopback browser origin is accepted in account-test mode.
+// Host validation also blocks DNS rebinding into the local account service.
+if (authDatabase) {
+  app.use((req, res, next) => {
+    const authority = req.headers.host ?? '';
+    const origin = req.headers.origin;
+    if (!/^(127\.0\.0\.1|localhost):[0-9]+$/.test(authority) ||
+        (origin !== undefined && origin !== 'http://' + authority)) {
+      res.status(403).json({ code: 'ORIGIN_DENIED' });
+      return;
+    }
+    next();
+  });
+}
 app.use(cors({
   origin: '*', // Permite peticiones desde la app móvil local, web y navegadores
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
@@ -95,6 +114,12 @@ app.get('/api/health', (_req, res) => {
     ...(localMockEnabled ? { mode: 'mock' } : {})
   });
 });
+
+// Account API is independent of external AI and mounted before the mock router.
+app.use('/api/auth', accountRouter(authDatabase?.store ?? null));
+if (authDatabase) {
+  app.use('/api', requireAccount(authDatabase.store));
+}
 
 // Explicitly authorized local simulation.
 if (localMockEnabled) {
@@ -686,4 +711,14 @@ app.post('/api/translate-content', async (req, res) => {
 });
 
 // Inicialización del servidor y despliegue de rutas
-setupViteOrStatic();
+async function start() {
+  try {
+    if (authDatabase) await authDatabase.verify();
+    await setupViteOrStatic();
+  } catch {
+    console.error('[startup] Server could not start; check local configuration and database migration.');
+    if (authDatabase) await authDatabase.close().catch(() => {});
+    process.exitCode = 1;
+  }
+}
+void start();

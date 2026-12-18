@@ -21,7 +21,7 @@ import {
   ScrollText,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { getApiUrl } from '../utils/apiUrl';
+import { authenticatedFetch, useAuth } from '../utils/authClient';
 
 interface FormattedRabbiResponseProps {
   content: string;
@@ -53,6 +53,7 @@ export function FormattedRabbiResponse({
     es: 'Pregunta para Reflexionar y Continuar el Diálogo',
   };
 
+  const auth = useAuth();
   const currentLang = (localStorage.getItem('i18nextLng') || 'es').substring(0, 2);
   const reflectionTitle = reflectionTitles[currentLang] || reflectionTitles.es;
 
@@ -83,11 +84,11 @@ export function FormattedRabbiResponse({
 
     setIsLoadingAudio(true);
     try {
-      const response = await fetch(getApiUrl('/api/tts'), {
+      const response = await authenticatedFetch('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: content }),
-      });
+      }, auth.scope);
 
       if (!response.ok) {
         const errText = await response.text();

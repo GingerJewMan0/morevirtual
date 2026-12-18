@@ -7,7 +7,12 @@ export type ApiEndpoint =
     | '/api/tts'
     | '/api/transcribe'
     | '/api/translate-content'
-    | '/api/translate-parasha';
+    | '/api/translate-parasha'
+    | '/api/auth/status'
+    | '/api/auth/login'
+    | '/api/auth/register'
+    | '/api/auth/me'
+    | '/api/auth/logout';
 
 interface ApiEnvironment {
     native: boolean;

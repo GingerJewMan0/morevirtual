@@ -53,7 +53,9 @@ import { FormattedRabbiResponse } from './components/FormattedRabbiResponse.tsx'
 import { TraditionsGuideModal } from './components/TraditionsGuideModal.tsx';
 import { HalachaLevelsModal } from './components/HalachaLevelsModal.tsx';
 import { SavedNotesModal } from './components/SavedNotesModal.tsx';
-import { PaymentModal } from './components/PaymentModal.tsx';
+import { AccountPanel } from './components/AccountPanel';
+import { authenticatedFetch, useAuthBootstrap, useAuth } from './utils/authClient';
+import { accountLabels } from './utils/accountLabels';
 import { CalendarZmanimTab } from './components/CalendarZmanimTab.tsx';
 import { ParashaTab } from './components/ParashaTab.tsx';
 import { GiluyDaatTab } from './components/GiluyDaatTab.tsx';
@@ -81,7 +83,6 @@ import { MeatDairyTab } from './components/MeatDairyTab';
 import { TefillinTab } from './components/TefillinTab';
 import { PrayerScreen } from './components/PrayerScreen';
 
-import { getApiUrl } from './utils/apiUrl';
 
 interface ChatSession {
   id: string;
@@ -156,41 +157,19 @@ const fixHebrewPhonetics = (text: string): string => {
 };
 
 export function App() {
+  const auth = useAuthBootstrap();
+  return <AppContent key={auth.scope + ":" + auth.status} />;
+}
+function AppContent() {
+  const auth = useAuth();
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+  const isPremium = auth.user?.tier === 'premium';
+  // Authenticated conversations and notes are session-only until account data is
+  // stored with server-side ownership. Never copy guest history into an account.
+  const guestStorage = auth.status === 'disabled';
 
-  const [isPremium, setIsPremium] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('rabino_virtual_premium') === 'true';
-    } catch {
-      return false;
-    }
-  });
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('activate_premium') === 'true') {
-      localStorage.setItem('rabino_virtual_premium', 'true');
-      setIsPremium(true);
-      alert("¡Felicidades! Tu cuenta ha sido actualizada a Premium con éxito.");
-    }
-  }, []);
-
-  const MAX_FREE_QUERIES = 12;
-
-  const [dailyQueriesCount, setDailyQueriesCount] = useState<number>(() => {
-    try {
-      const storedDate = localStorage.getItem('rabino_virtual_query_date');
-      const today = new Date().toDateString();
-      if (storedDate === today) {
-        return parseInt(localStorage.getItem('rabino_virtual_query_count') || '0', 10);
-      }
-      return 0;
-    } catch {
-      return 0;
-    }
-  });
-
-  const { i18n, t } = useTranslation(); 
+  const { i18n, t } = useTranslation();
+  const accountText = accountLabels(i18n.language || 'es');
 
   const [isRestDay, setIsRestDay] = useState(false);
   const [isChecking, setIsChecking] = useState(true);
@@ -304,6 +283,7 @@ export function App() {
 
   const [chatSessions, setChatSessions] = useState<ChatSession[]>(() => {
     try {
+      if (!guestStorage) return [];
       const stored = localStorage.getItem('rabino_virtual_chat_sessions');
       return stored ? JSON.parse(stored) : [];
     } catch {
@@ -342,6 +322,7 @@ export function App() {
 
   const [savedNotes, setSavedNotes] = useState<SavedNote[]>(() => {
     try {
+      if (!guestStorage) return [];
       const stored = localStorage.getItem('rabino_virtual_saved_notes');
       return stored ? JSON.parse(stored) : [];
     } catch {
@@ -354,6 +335,7 @@ export function App() {
 
   useEffect(() => {
     try {
+      if (!guestStorage) return;
       localStorage.setItem('rabino_virtual_chat_sessions', JSON.stringify(chatSessions));
     } catch (e) {
       console.warn('Error saving chat sessions:', e);
@@ -489,14 +471,14 @@ export function App() {
           }
 
           try {
-            const res = await fetch(getApiUrl('/api/translate-content'), {
+            const res = await authenticatedFetch('/api/translate-content', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 textToTranslate: translations['es'] || msg.content,
                 targetLanguage: langCode,
               }),
-            });
+            }, auth.scope);
             const data = await res.json();
             if (data.translatedText) {
               const newTranslations = {
@@ -557,6 +539,7 @@ export function App() {
 
   useEffect(() => {
     try {
+      if (!guestStorage) return;
       localStorage.setItem('rabino_virtual_saved_notes', JSON.stringify(savedNotes));
     } catch (e) {
       console.warn('Saved notes notice:', e);
@@ -655,7 +638,7 @@ export function App() {
         reader.onloadend = async () => {
           try {
             const base64Data = (reader.result as string).split(',')[1];
-            const res = await fetch(getApiUrl('/api/transcribe'), {
+            const res = await authenticatedFetch('/api/transcribe', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ 
@@ -663,7 +646,7 @@ export function App() {
                 mimeType: 'audio/webm',
                 prompt: 'Shabat, Halajá, Torá, Tefilá, Kashrut, Parashá, Sidur, Mitzvá, Kosher' 
               }),
-            });
+            }, auth.scope);
             const data = await res.json();
             if (data.text) {
               const correctedText = fixHebrewPhonetics(data.text);
@@ -695,21 +678,9 @@ export function App() {
     if (!query && !imageFile && !nativeImageBase64) return;
     if (isStreaming) return;
 
-    if (!isPremium) {
-      const today = new Date().toDateString();
-      if (dailyQueriesCount >= MAX_FREE_QUERIES) {
-        setIsPaymentModalOpen(true);
-        return;
-      }
-      
-      const newCount = dailyQueriesCount + 1;
-      setDailyQueriesCount(newCount);
-      try {
-        localStorage.setItem('rabino_virtual_query_count', newCount.toString());
-        localStorage.setItem('rabino_virtual_query_date', today);
-      } catch (e) {
-        console.warn('Storage notice:', e);
-      }
+    if (auth.status !== 'disabled' && (auth.status !== 'enabled' || !auth.user)) {
+      setActiveMainTab('settings');
+      return;
     }
 
     if (activeMainTab !== 'chat') {
@@ -769,7 +740,7 @@ export function App() {
     setIsStreaming(true);
 
     try {
-      const response = await fetch(getApiUrl('/api/chat'), {
+      const response = await authenticatedFetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -783,7 +754,7 @@ export function App() {
           imageBase64,
           imageMimeType,
         }),
-      });
+      }, auth.scope);
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({ error: 'Error del servidor' }));
@@ -858,11 +829,6 @@ export function App() {
     if (isBookmarked) {
       setSavedNotes((prev) => prev.filter((n) => n.id !== msg.id));
     } else {
-      if (!isPremium && savedNotes.length >= 5) {
-        setIsPaymentModalOpen(true);
-        return;
-      }
-
       const idx = messages.findIndex((m) => m.id === msg.id);
       const questionText = idx > 0 ? messages[idx - 1].content : 'Enseñanza rabínica';
       const newNote: SavedNote = {
@@ -1337,7 +1303,7 @@ export function App() {
 
         {activeMainTab === 'hebrew_converter' && <HebrewDateConverter />}
 
-        {activeMainTab === 'settings' && <SettingsTab />}
+        {activeMainTab === 'settings' && <><div className="max-w-3xl mx-auto p-4 md:p-6 pb-0"><AccountPanel /></div><SettingsTab /></>}
 
         {activeMainTab === 'giluy_daat' && (
           <GiluyDaatTab onAcknowledge={() => setActiveMainTab('chat')} />
@@ -1550,9 +1516,9 @@ export function App() {
           <div className="w-full max-w-4xl mx-auto space-y-2">
             {!isPremium && (
               <div className="w-full bg-amber-50 dark:bg-slate-800/90 py-1.5 px-3 rounded-xl text-center text-xs text-slate-600 dark:text-slate-300 border border-amber-200 dark:border-slate-700 flex items-center justify-between gap-2 shadow-xs">
-                <span className="truncate">{t('liteVersionBanner')}</span>
-                <button onClick={() => setIsPaymentModalOpen(true)} className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-[11px] shrink-0 cursor-pointer transition">
-                  {t('unlockAdsBtn')}
+                <span className="truncate">{auth.status === 'enabled' && !auth.user ? accountText.loginFirst : accountText.payment}</span>
+                <button onClick={() => setActiveMainTab('settings')} className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-[11px] shrink-0 cursor-pointer transition">
+                  {accountText.account}
                 </button>
               </div>
             )}
@@ -1624,7 +1590,11 @@ export function App() {
       <TraditionsGuideModal isOpen={isTraditionsModalOpen} onClose={() => setIsTraditionsModalOpen(false)} onSelectTraditionFilter={() => {}} currentFilter={selectedTradition} />
       <HalachaLevelsModal isOpen={isHalachaModalOpen} onClose={() => setIsHalachaModalOpen(false)} />
       <SavedNotesModal isOpen={isSavedNotesModalOpen} onClose={() => setIsSavedNotesModalOpen(false)} savedNotes={savedNotes} onDeleteNote={(id) => setSavedNotes((prev) => prev.filter((n) => n.id !== id))} onSelectNote={(note) => { setActiveMainTab('chat'); setMessages((prev) => [...prev, { id: `note-view-${Date.now()}`, role: 'assistant', content: note.fullResponse, timestamp: Date.now() }]); }} />
-      <PaymentModal isOpen={isPaymentModalOpen} onClose={() => setIsPaymentModalOpen(false)} />
+      {isPaymentModalOpen && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+        <div role="dialog" aria-modal="true" className="max-w-sm rounded-2xl bg-white dark:bg-slate-900 p-6 space-y-4 text-slate-800 dark:text-white">
+          <p>{accountText.payment}</p><button className="rounded-lg bg-amber-600 text-white px-4 py-2" onClick={() => setIsPaymentModalOpen(false)}>{accountText.close}</button>
+        </div>
+      </div>}
     </div>
   );
 }
